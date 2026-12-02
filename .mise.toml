@@ -1,8 +1,8 @@
 [tools]
 go = "1.26"
-"go:github.com/daixiang0/gci" = "latest"
-"ubi:golangci/golangci-lint" = "2.10"
-"ubi:goreleaser/goreleaser" = "2.12"
+"go:github.com/daixiang0/gci" = "0.14.0"
+"github:golangci/golangci-lint" = "2.10"
+"github:goreleaser/goreleaser" = "2.12"
 
 [env]
 CGO_ENABLED=0
