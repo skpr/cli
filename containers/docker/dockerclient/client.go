@@ -25,7 +25,17 @@ type Client struct {
 }
 
 func New(auth types.Auth) (*Client, error) {
-	client, err := dockclient.NewClientWithOpts(dockclient.FromEnv, dockclient.WithAPIVersionNegotiation())
+	opts := []dockclient.Opt{dockclient.FromEnv, dockclient.WithAPIVersionNegotiation()}
+
+	host, err := contextHost()
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to resolve Docker context")
+	}
+	if host != "" {
+		opts = append(opts, dockclient.WithHost(host))
+	}
+
+	client, err := dockclient.NewClientWithOpts(opts...)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to setup Docker client")
 	}
