@@ -81,6 +81,7 @@ brews:
     repository:
       owner: skpr
       name: homebrew-taps
+      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
       branch: "skpr-{{ .Version }}"
       pull_request:
         enabled: true
@@ -88,8 +89,8 @@ brews:
         base:
           branch: main
     commit_author:
-      name: skprbot
-      email: skprbot@skpr.io
+      name: skpr-homebrew[bot]
+      email: 366737186+skpr-homebrew[bot]@users.noreply.github.com
     homepage: https://www.skpr.io
     description: CLI for the Skpr Hosting Platform
     dependencies:
