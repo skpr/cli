@@ -174,7 +174,6 @@ func (s *Server) handleLoginCallback(shutdown context.CancelFunc) func(w http.Re
 
 		data := map[string]string{
 			"title": "Skpr Login",
-			"code":  s.Response.Code,
 		}
 
 		tmpl, err := template.New("base.html").ParseFS(tmpl, "tmpl/login_success.html", "tmpl/base.html")
