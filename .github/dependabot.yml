@@ -1,12 +1,18 @@
 version: 2
 
 updates:
-  - package-ecosystem: "gomod"
+  - package-ecosystem: gomod
     directory: "/"
     schedule:
-      interval: "weekly"
+      interval: weekly
+      day: "tuesday"
+      time: "07:30"
+      timezone: "Australia/Sydney"
+    commit-message:
+      prefix: "build"
+      include: "scope"
     groups:
-      go-dependencies:
+      gomod-deps:
         patterns:
           - "*"
       gomod-security-deps:
@@ -15,16 +21,16 @@ updates:
     ignore:
       - dependency-name: "github.com/skpr/api"
       - dependency-name: "github.com/skpr/compass"
-    commit-message:
-      prefix: "build"
-      include: "scope"
     cooldown:
-      default-days: 1
+      default-days: 2
 
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
+      day: "tuesday"
+      time: "07:30"
+      timezone: "Australia/Sydney"
     commit-message:
       prefix: "build"
       include: "scope"
