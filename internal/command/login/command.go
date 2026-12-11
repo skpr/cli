@@ -66,7 +66,7 @@ func (cmd *Command) Run(ctx context.Context) error {
 
 	server := login.NewServer(cmd.Callback)
 
-	group, groupCtx := errgroup.WithContext(context.Background())
+	group, groupCtx := errgroup.WithContext(ctx)
 
 	oath2Config := oauth2.Config{
 		RedirectURL: cmd.Callback,
@@ -81,14 +81,9 @@ func (cmd *Command) Run(ctx context.Context) error {
 		},
 	}
 
-	group.Go(func() error {
-		log.Println("Starting webserver for login callback")
-
-		resp, err := server.Run(context.TODO(), ready)
-		if err != nil {
-			return fmt.Errorf("failed to run login callback server: %w", err)
-		}
-
+	// Complete the login before the callback server tells the browser whether
+	// it succeeded.
+	server.HandleResponse = func(ctx context.Context, resp login.Response) error {
 		log.Println("Callback received")
 
 		if resp.Error != "" {
@@ -100,7 +95,7 @@ func (cmd *Command) Run(ctx context.Context) error {
 			return errors.New("login callback returned an unexpected state, please try again")
 		}
 
-		token, err := oath2Config.Exchange(context.TODO(), resp.Code, oauth2.VerifierOption(verifier))
+		token, err := oath2Config.Exchange(ctx, resp.Code, oauth2.VerifierOption(verifier))
 		if err != nil {
 			return fmt.Errorf("failed to login with code: %w", err)
 		}
@@ -124,6 +119,16 @@ func (cmd *Command) Run(ctx context.Context) error {
 		}
 
 		return nil
+	}
+
+	group.Go(func() error {
+		log.Println("Starting webserver for login callback")
+
+		// Errors from HandleResponse come back from Run as they are, so they
+		// are not wrapped again here.
+		_, err := server.Run(groupCtx, ready)
+
+		return err
 	})
 
 	group.Go(func() error {

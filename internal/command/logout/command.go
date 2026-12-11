@@ -118,7 +118,7 @@ func (cmd *Command) Run(ctx context.Context) error {
 		log.Println("Callback received")
 
 		if resp.Error != "" {
-			return fmt.Errorf("logout failed: error_code=%s error_description=%s", resp.Code, resp.ErrorDescription)
+			return fmt.Errorf("logout failed: error_code=%s error_description=%s", resp.Error, resp.ErrorDescription)
 		}
 
 		log.Println("Successfully logged out")

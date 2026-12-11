@@ -27,6 +27,13 @@ type Server struct {
 	Logout bool
 	// CallbackTimeout for how long we wait for the callback.
 	CallbackTimeout time.Duration
+	// HandleResponse completes the login with the callback response, before
+	// the browser is told whether login succeeded. An error shows the login
+	// failed page and is returned from Run.
+	HandleResponse func(ctx context.Context, resp Response) error
+
+	// handleErr is the error returned by HandleResponse.
+	handleErr error
 }
 
 // Response from the oauth2 callback.
@@ -57,6 +64,32 @@ var ErrCallbackTimeout = errors.New("callback was not received")
 //go:embed tmpl
 var tmpl embed.FS
 
+// Pages rendered in the browser. They are parsed once so that a broken
+// template fails at startup (and in tests) rather than during a login.
+var (
+	loginSuccessPage  = page("login_success.html")
+	loginFailedPage   = page("login_failed.html")
+	logoutSuccessPage = page("logout_success.html")
+)
+
+// page parses a body template with the shared base template.
+func page(name string) *template.Template {
+	return template.Must(template.New("base.html").ParseFS(tmpl, "tmpl/"+name, "tmpl/base.html"))
+}
+
+// render a page to the browser.
+func render(w http.ResponseWriter, status int, page *template.Template, title string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+
+	err := page.ExecuteTemplate(w, "base.html", map[string]string{
+		"title": title,
+	})
+	if err != nil {
+		log.Println("Failed to execute template:", err)
+	}
+}
+
 // NewServer for responding to oauth2 callbacks.
 func NewServer(callback string) *Server {
 	return &Server{
@@ -71,10 +104,15 @@ func (s *Server) Run(ctx context.Context, ready context.CancelFunc) (Response, e
 
 	ctxShutdown, shutdown := context.WithCancel(ctx)
 
+	// Cancelled once the login callback arrives, so the callback timeout does
+	// not fire while HandleResponse is still completing the login.
+	ctxReceived, received := context.WithCancel(ctx)
+	defer received()
+
 	if s.Logout {
 		router.HandleFunc("/", s.handleLogoutCallback(shutdown)).Methods("GET")
 	} else {
-		router.HandleFunc("/", s.handleLoginCallback(shutdown)).Methods("GET")
+		router.HandleFunc("/", s.handleLoginCallback(ctx, received, shutdown)).Methods("GET")
 	}
 
 	router.HandleFunc("/logout", s.handleLogoutCallback(shutdown)).Methods("GET")
@@ -138,6 +176,8 @@ func (s *Server) Run(ctx context.Context, ready context.CancelFunc) (Response, e
 		select {
 		case <-ctxShutdown.Done():
 			return nil
+		case <-ctxReceived.Done():
+			return nil
 		case <-time.After(s.CallbackTimeout):
 			shutdown()
 
@@ -154,14 +194,21 @@ func (s *Server) Run(ctx context.Context, ready context.CancelFunc) (Response, e
 		return nil
 	})
 
-	return s.Response, group.Wait()
+	err = group.Wait()
+	if err != nil {
+		return s.Response, err
+	}
+
+	return s.Response, s.handleErr
 }
 
 // Helper function to handle the callback.
-func (s *Server) handleLoginCallback(shutdown context.CancelFunc) func(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleLoginCallback(ctx context.Context, received, shutdown context.CancelFunc) func(w http.ResponseWriter, r *http.Request) {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// Shutdown the server after the callback is received.
 		defer shutdown()
+
+		received()
 
 		s.Response = Response{
 			Code:             r.URL.Query().Get("code"),
@@ -170,21 +217,16 @@ func (s *Server) handleLoginCallback(shutdown context.CancelFunc) func(w http.Re
 			ErrorDescription: r.URL.Query().Get("error_description"),
 		}
 
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-
-		data := map[string]string{
-			"title": "Skpr Login",
+		if s.HandleResponse != nil {
+			s.handleErr = s.HandleResponse(ctx, s.Response)
 		}
 
-		tmpl, err := template.New("base.html").ParseFS(tmpl, "tmpl/login_success.html", "tmpl/base.html")
-		if err != nil {
-			log.Println("Failed to render template:", err)
+		if s.handleErr != nil {
+			render(w, http.StatusUnauthorized, loginFailedPage, "Skpr Login")
+			return
 		}
 
-		err = tmpl.ExecuteTemplate(w, "base.html", data)
-		if err != nil {
-			log.Println("Failed to execute template:", err)
-		}
+		render(w, http.StatusOK, loginSuccessPage, "Skpr Login")
 	}
 }
 
@@ -194,21 +236,7 @@ func (s *Server) handleLogoutCallback(shutdown context.CancelFunc) func(w http.R
 		// Shutdown the server after the callback is received.
 		defer shutdown()
 
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-
-		t, err := template.New("base.html").ParseFS(tmpl, "tmpl/logout_success.html", "tmpl/base.html")
-		if err != nil {
-			log.Println("Failed to render template:", err)
-		}
-
-		data := map[string]string{
-			"title": "Skpr Logout",
-		}
-
-		err = t.ExecuteTemplate(w, "base.html", data)
-		if err != nil {
-			log.Println("Failed to execute template:", err)
-		}
+		render(w, http.StatusOK, logoutSuccessPage, "Skpr Logout")
 	}
 }
 
