@@ -2,6 +2,7 @@ package login
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"log"
@@ -12,15 +13,9 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/skpr/cli/internal/aws/cognito/oidc/login"
-	"github.com/skpr/cli/internal/aws/cognito/oidc/rand"
 	"github.com/skpr/cli/internal/client"
 	"github.com/skpr/cli/internal/client/config"
 	cache2 "github.com/skpr/cli/internal/client/credentials/cache"
-)
-
-const (
-	// StateLength is the length of the state string used to prevent CSRF.
-	StateLength = 8
 )
 
 // Command to login to the platform.
@@ -60,7 +55,11 @@ func (cmd *Command) Run(ctx context.Context) error {
 
 	// State is used to prevent CSRF, this is a random string.
 	// It is attached to the request and returned in the response.
-	state := rand.String(StateLength)
+	state := rand.Text()
+
+	// PKCE binds the authorization code to this login session, so an
+	// intercepted code cannot be exchanged by anyone else.
+	verifier := oauth2.GenerateVerifier()
 
 	ctxReady, ready := context.WithCancel(context.Background())
 	defer ready()
@@ -93,7 +92,7 @@ func (cmd *Command) Run(ctx context.Context) error {
 		log.Println("Callback received")
 
 		if resp.Error != "" {
-			return fmt.Errorf("login failed: error_code=%s error_description=%s", resp.Code, resp.ErrorDescription)
+			return fmt.Errorf("login failed: error_code=%s error_description=%s", resp.Error, resp.ErrorDescription)
 		}
 
 		// Ensure that we are secure.
@@ -101,7 +100,7 @@ func (cmd *Command) Run(ctx context.Context) error {
 			return errors.New("login callback returned an unexpected state, please try again")
 		}
 
-		token, err := oath2Config.Exchange(context.TODO(), resp.Code)
+		token, err := oath2Config.Exchange(context.TODO(), resp.Code, oauth2.VerifierOption(verifier))
 		if err != nil {
 			return fmt.Errorf("failed to login with code: %w", err)
 		}
@@ -139,7 +138,7 @@ func (cmd *Command) Run(ctx context.Context) error {
 
 		log.Println("Opening browser session")
 
-		authURL := oath2Config.AuthCodeURL(state, oauth2.AccessTypeOffline)
+		authURL := oath2Config.AuthCodeURL(state, oauth2.AccessTypeOffline, oauth2.S256ChallengeOption(verifier))
 
 		fmt.Println("Authentication URL:", authURL)
 
