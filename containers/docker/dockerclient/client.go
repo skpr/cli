@@ -7,12 +7,10 @@ import (
 	"io"
 
 	"github.com/containerd/errdefs"
-	"github.com/docker/docker/api/types/build"
-	imagetypes "github.com/docker/docker/api/types/image"
-	dockregistry "github.com/docker/docker/api/types/registry"
-	dockclient "github.com/docker/docker/client"
 	"github.com/moby/go-archive"
 	"github.com/moby/moby/api/types/jsonstream"
+	dockregistry "github.com/moby/moby/api/types/registry"
+	dockclient "github.com/moby/moby/client"
 	"github.com/pkg/errors"
 
 	"github.com/skpr/cli/containers/buildpack/utils/image"
@@ -25,7 +23,8 @@ type Client struct {
 }
 
 func New(auth types.Auth) (*Client, error) {
-	opts := []dockclient.Opt{dockclient.FromEnv, dockclient.WithAPIVersionNegotiation()}
+	// API version negotiation is enabled by default.
+	opts := []dockclient.Opt{dockclient.FromEnv}
 
 	host, err := contextHost()
 	if err != nil {
@@ -35,7 +34,7 @@ func New(auth types.Auth) (*Client, error) {
 		opts = append(opts, dockclient.WithHost(host))
 	}
 
-	client, err := dockclient.NewClientWithOpts(opts...)
+	client, err := dockclient.New(opts...)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to setup Docker client")
 	}
@@ -69,7 +68,7 @@ func (c *Client) PullImage(ctx context.Context, registry, tag string, writer io.
 
 	imageName := image.Name(registry, tag)
 
-	rc, err := c.Client.ImagePull(ctx, imageName, imagetypes.PullOptions{
+	rc, err := c.Client.ImagePull(ctx, imageName, dockclient.ImagePullOptions{
 		RegistryAuth: authHdr,
 	})
 	if err != nil {
@@ -97,7 +96,7 @@ func (c *Client) PushImage(ctx context.Context, registry, tag string, writer io.
 
 	imageName := image.Name(registry, tag)
 
-	rc, err := c.Client.ImagePush(ctx, imageName, imagetypes.PushOptions{
+	rc, err := c.Client.ImagePush(ctx, imageName, dockclient.ImagePushOptions{
 		RegistryAuth: authHdr,
 	})
 	if err != nil {
@@ -114,7 +113,7 @@ func (c *Client) PushImage(ctx context.Context, registry, tag string, writer io.
 }
 
 func (c *Client) RemoveImage(ctx context.Context, id string) error {
-	_, err := c.Client.ImageRemove(ctx, id, imagetypes.RemoveOptions{
+	_, err := c.Client.ImageRemove(ctx, id, dockclient.ImageRemoveOptions{
 		PruneChildren: true,
 		Force:         false,
 	})
@@ -142,7 +141,7 @@ func (c *Client) BuildImage(ctx context.Context, dockerfile string, dockerContex
 		withArg(k, v)
 	}
 
-	opts := build.ImageBuildOptions{
+	opts := dockclient.ImageBuildOptions{
 		Tags:       []string{ref},
 		Dockerfile: dockerfile,
 		Remove:     true,

@@ -4,7 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 
-	"github.com/docker/docker/api/types/registry"
+	"github.com/moby/moby/api/types/registry"
 )
 
 // EncodeRegistryAuth converts a registry.AuthConfig into the base64-encoded JSON expected by the Docker Engine API.
